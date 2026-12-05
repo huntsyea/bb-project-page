@@ -77,5 +77,5 @@ function ProjectPage({ subPath }: PluginNavPanelProps) {
 
 export default definePluginApp(app => {
   app.slots.experimental_appOverlay({ id: "project-title-links", component: ProjectTitleLinks });
-  app.slots.navPanel({ id: "home", path: "home", title: "Project home", icon: "Folder", component: ProjectPage });
+  app.slots.navPanel({ id: "home", path: "home", title: "Project home", icon: "Folder", component: ProjectPage, experimental_hideFromNavigation: true });
 });

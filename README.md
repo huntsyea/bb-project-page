@@ -4,7 +4,7 @@ Click a project's name in BB's sidebar to open its homepage. That project title 
 
 ## Install
 
-Requires BB 0.43.1 or later with Plugin SDK 0.4.87 or later, plus Node.js and npm for Git installation.
+Requires BB 0.51.0 or later with Plugin SDK 0.6.216 or later, plus Node.js and npm for Git installation.
 
 ```sh
 bb plugin install https://github.com/jem-computer/bb-project-page
@@ -16,13 +16,14 @@ Click any project title after installation. Disable or remove Project Page in BB
 
 ```sh
 npm ci --include=dev
-npm run typecheck
-npm test
+npm run check
 bb plugin build
 bb plugin install .
 ```
 
-The plugin uses BB's public SDK for project reads, navigation, and Markdown rendering. It doesn't register a replacement thread list. A small app overlay enhances the existing project-title element using `data-sidebar-project-id` and `data-sidebar="group-label"`. The page remains a plugin route internally; CSS hides its automatic navigation entry because SDK 0.4.87 has no hidden-route option. Those DOM hooks are not a versioned title slot; a BB sidebar markup change may require updating `title-link.ts`. Disabling the plugin restores all attributes and removes its listeners and observer.
+`npm run check` runs the typecheck, the tests, and `bb plugin types --check`.
+
+The plugin uses BB's public SDK for project reads, navigation, and Markdown rendering. It doesn't register a replacement thread list. A small app overlay enhances the existing project-title element using `data-sidebar-project-id` and `data-sidebar="group-label"`. The page is a plugin route kept out of navigation by the SDK's `experimental_hideFromNavigation`, so only a project title opens it. Those DOM hooks are not a versioned title slot; a BB sidebar markup change may require updating `title-link.ts`. Disabling the plugin restores all attributes and removes its listeners and observer.
 
 README reads use the project's default source and its enrolled host, so remote browser clients don't need local filesystem access. Root README files take priority over `.github/README` and `docs/README`; Markdown, plain text, and extensionless files are supported. The preview caps at 500 KB. Refresh rereads the checkout. No files, threads, or repository metadata are changed.
 

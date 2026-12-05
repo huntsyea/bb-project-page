@@ -1,7 +1,4 @@
-/* navPanel provides routing, but this destination belongs to its project row. */
-[data-sidebar-navigation-item="project-page/home"],
-[data-sidebar-navigation-more-item="project-page/home"],
-[data-plugin-nav-customize-item="project-page/home"] { display: none !important; }
+/* The homepage route belongs to its project row, not to sidebar navigation. */
 [data-project-page-current] {
   background: var(--sidebar-accent);
   color: var(--sidebar-foreground);
