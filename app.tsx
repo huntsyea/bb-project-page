@@ -68,8 +68,14 @@ function ProjectList() {
   </>;
 }
 
+// subPath arrives with each segment still percent-encoded; a project id is one segment.
+function projectIdFrom(subPath: string): string {
+  const segment = subPath.replace(/^\/+|\/+$/g, "");
+  try { return decodeURIComponent(segment); } catch { return segment; }
+}
+
 function ProjectPage({ subPath }: PluginNavPanelProps) {
-  const projectId = subPath.replace(/^\/+|\/+$/g, "");
+  const projectId = projectIdFrom(subPath);
   return <div data-project-page-id={projectId || undefined} className="project-page h-full min-h-0 overflow-y-auto">
     <div className="mx-auto w-full max-w-3xl px-5 py-6 md:px-8 md:py-8">
       {projectId ? <ProjectPanel projectId={projectId} /> : <ProjectList />}

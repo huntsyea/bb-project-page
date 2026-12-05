@@ -16,6 +16,14 @@ function offline() {
 }
 afterEach(() => { rendered?.lifecycle.unmount(); rendered = undefined; vi.unstubAllGlobals(); });
 
+test("decodes the percent-encoded project id in subPath", async () => {
+  offline();
+  const app = await loadPluginApp(() => import("./app"));
+  rendered = renderSlot(app.navPanels[0]!, { subPath: "proj%20one" }, { rpc: { page: () => page, projects: () => [] } });
+  await rendered.findByText("Project One");
+  expect(rendered.inspection.rpcCalls.find(call => call.method === "page")?.input).toEqual({ projectId: "proj one" });
+});
+
 test("registers the homepage route outside navigation", async () => {
   const app = await loadPluginApp(() => import("./app"));
   expect(app.navPanels[0]).toMatchObject({ id: "home", path: "home", title: "Project home", experimental_hideFromNavigation: true });
