@@ -59,11 +59,12 @@ test("renders a project homepage from the page query", async () => {
   expect(rendered.inspection.rpcCalls.map(call => call.method)).toContain("page");
 });
 
-test("surfaces a failed page read with a retry", async () => {
+test("surfaces a failed page read with a retry and no loading message", async () => {
   const app = await loadPluginApp(() => import("./app"));
   rendered = renderSlot(app.navPanels[0]!, { subPath: "p1" }, { rpc: { page: () => { throw new Error("Host is offline"); }, projects: () => [] }, sdk: missingCards });
   expect(await rendered.findByText("Host is offline")).toBeTruthy();
   expect(rendered.getByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(rendered.queryByText("Loading README…")).toBeNull();
 });
 
 test("renders a GitHub card whose stored sync time cannot be parsed", async () => {
