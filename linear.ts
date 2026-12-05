@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { callPlugin, PluginUnavailable, type Fetch } from "./plugin-rpc";
+import { errorMessage, isPluginUnavailable, type PluginRpc } from "./plugin-rpc";
 
 // The Linear plugin (vburojevic/bb-plugin-linear) owns project↔team bindings.
 const teamSchema = z.object({ id: z.string(), key: z.string(), name: z.string(), color: z.string().nullable().optional() });
@@ -35,8 +35,6 @@ export type LinearProject =
   | { kind: "unbound"; workspaceName: string | null; teams: LinearTeam[]; suggested: string | null }
   | { kind: "bound"; workspaceName: string | null; team: LinearTeam; sentence: string; teams: LinearTeam[] };
 
-const callLinear = (method: string, input: unknown, fetcher?: Fetch) => callPlugin("linear", method, input, fetcher);
-
 export function projectBinding(raw: unknown, projectId: string): LinearProject {
   const view = bindingsSchema.parse(raw);
   const bound = view.bound.find(row => row.projectId === projectId && row.primary);
@@ -45,18 +43,18 @@ export function projectBinding(raw: unknown, projectId: string): LinearProject {
   return { kind: "unbound", workspaceName: view.workspaceName, teams: view.teams, suggested: unbound?.offers[0]?.team.id ?? null };
 }
 
-export async function loadLinearProject(projectId: string, fetcher?: Fetch): Promise<LinearProject> {
+export async function loadLinearProject(projectId: string, rpc: PluginRpc): Promise<LinearProject> {
   try {
-    return projectBinding(await callLinear("bindings", null, fetcher), projectId);
+    return projectBinding(await rpc.callRpc({ pluginId: "linear", method: "bindings", input: null, outputSchema: bindingsSchema }), projectId);
   } catch (cause) {
-    if (cause instanceof PluginUnavailable) return { kind: "unavailable", message: cause.message };
+    if (isPluginUnavailable(cause)) return { kind: "unavailable", message: errorMessage(cause) };
     throw cause;
   }
 }
 
 /** Open issues for one bound team, grouped by workflow state, most active states first. */
-export async function loadTeamIssues(teamKey: string, fetcher?: Fetch): Promise<LinearGroup[]> {
-  const view = panelSchema.parse(await callLinear("panel", { team: teamKey }, fetcher));
+export async function loadTeamIssues(teamKey: string, rpc: PluginRpc): Promise<LinearGroup[]> {
+  const view = await rpc.callRpc({ pluginId: "linear", method: "panel", input: { team: teamKey }, outputSchema: panelSchema });
   if (view.state.kind !== "rows" || !("groups" in view.state)) return [];
   const order = ["started", "unstarted", "triage", "backlog"];
   const rank = (tone: string) => { const index = order.indexOf(tone); return index === -1 ? order.length : index; };
@@ -64,9 +62,9 @@ export async function loadTeamIssues(teamKey: string, fetcher?: Fetch): Promise<
   return (view.state.groups as LinearGroup[]).filter(group => !closed.has(group.tone)).sort((a, b) => rank(a.tone) - rank(b.tone));
 }
 
-export async function setProjectTeam(projectId: string, next: { bind: string } | { unbind: string }, fetcher?: Fetch) {
-  const result = resultSchema.parse("bind" in next
-    ? await callLinear("bind", { projectId, teamId: next.bind, role: "primary" }, fetcher)
-    : await callLinear("unbind", { projectId, teamId: next.unbind }, fetcher));
+export async function setProjectTeam(projectId: string, next: { bind: string } | { unbind: string }, rpc: PluginRpc) {
+  const result = "bind" in next
+    ? await rpc.callRpc({ pluginId: "linear", method: "bind", input: { projectId, teamId: next.bind, role: "primary" }, outputSchema: resultSchema })
+    : await rpc.callRpc({ pluginId: "linear", method: "unbind", input: { projectId, teamId: next.unbind }, outputSchema: resultSchema });
   if (!result.ok) throw new Error(result.message ?? "Linear didn't accept the change.");
 }

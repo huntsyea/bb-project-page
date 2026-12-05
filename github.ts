@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { callPlugin, PluginUnavailable, type Fetch } from "./plugin-rpc";
+import { errorMessage, isPluginUnavailable, type PluginRpc } from "./plugin-rpc";
 
 // The built-in GitHub plugin tracks each project's GitHub remote and caches its open PRs.
 const statusSchema = z.object({
@@ -23,25 +23,32 @@ const itemsSchema = z.object({ items: z.array(z.unknown()) });
 export type GitHubProject =
   | { kind: "hidden" }
   | { kind: "error"; message: string }
-  | { kind: "ready"; repo: string; lastSyncedAt: string | number | null; pulls: PullRequest[]; dependencies: PullRequest[] };
+  | { kind: "ready"; repo: string; lastSyncedAt: string | null; pulls: PullRequest[]; dependencies: PullRequest[] };
+
+/** A sync time the card can format, or null when the stored value isn't a real time. */
+export function syncTimestamp(raw: string | number | null): string | null {
+  if (raw === null) return null;
+  const time = new Date(raw).getTime();
+  return Number.isFinite(time) ? new Date(time).toISOString() : null;
+}
 
 const DEPENDENCY_BOTS = new Set(["app/dependabot", "dependabot[bot]", "app/renovate", "renovate[bot]"]);
 export const isDependencyUpdate = (pull: PullRequest) => pull.author !== null && DEPENDENCY_BOTS.has(pull.author);
 export const authorName = (author: string | null) => author?.replace(/^app\//, "").replace(/\[bot\]$/, "") ?? "unknown";
 
-export async function loadGitHubProject(projectId: string, fetcher?: Fetch): Promise<GitHubProject> {
+export async function loadGitHubProject(projectId: string, rpc: PluginRpc): Promise<GitHubProject> {
   try {
-    const status = statusSchema.parse(await callPlugin("github", "status", null, fetcher));
+    const status = await rpc.callRpc({ pluginId: "github", method: "status", input: null, outputSchema: statusSchema });
     const repo = status.repos.find(row => row.projectId === projectId)?.repo;
     if (!repo) return { kind: "hidden" };
     if (!status.ghOk) return { kind: "error", message: status.ghError ?? "The GitHub plugin isn't connected. Run `gh auth login`, then `bb plugin reload github`." };
-    const { items } = itemsSchema.parse(await callPlugin("github", "listItems", { kind: "pr", repo, state: "open" }, fetcher));
+    const { items } = await rpc.callRpc({ pluginId: "github", method: "listItems", input: { kind: "pr", repo, state: "open" }, outputSchema: itemsSchema });
     // Parse row by row so one odd cached row can't hide the rest.
     const all = items.flatMap(item => { const row = pullSchema.safeParse(item); return row.success ? [row.data] : []; });
-    return { kind: "ready", repo, lastSyncedAt: status.lastSyncedAt, pulls: all.filter(pull => !isDependencyUpdate(pull)), dependencies: all.filter(isDependencyUpdate) };
+    return { kind: "ready", repo, lastSyncedAt: syncTimestamp(status.lastSyncedAt), pulls: all.filter(pull => !isDependencyUpdate(pull)), dependencies: all.filter(isDependencyUpdate) };
   } catch (cause) {
-    if (cause instanceof PluginUnavailable) return { kind: "hidden" };
-    return { kind: "error", message: cause instanceof Error ? cause.message : String(cause) };
+    if (isPluginUnavailable(cause)) return { kind: "hidden" };
+    return { kind: "error", message: errorMessage(cause) };
   }
 }
 

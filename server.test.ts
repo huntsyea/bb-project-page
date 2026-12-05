@@ -29,6 +29,7 @@ test('distinguishes missing README from unavailable host and oversized content',
   expect(await huge.behavior.callRpc('page', { projectId: 'p1' })).toMatchObject({ readme: null, error: expect.stringContaining('too large') });
 });
 test('imports only public SDK surfaces', async () => {
-  const result = await experimental_scanPublicSdkOnly(process.cwd(), { allow: [/^react$/] });
+  // The frontend tests drive events through Testing Library, the SDK's declared test peer.
+  const result = await experimental_scanPublicSdkOnly(process.cwd(), { allow: [/^react$/, /^@testing-library\/react$/] });
   expect(result.violations).toEqual([]); expect(result.privateDependencies).toEqual([]);
 });

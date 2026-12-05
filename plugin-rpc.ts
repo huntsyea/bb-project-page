@@ -1,22 +1,24 @@
-// Other plugins' RPC isn't a public cross-plugin API; this calls the same host route their own
-// frontends use. Keep every caller behind a small adapter that parses only the fields it reads.
-export class PluginUnavailable extends Error {}
+// Another plugin's RPC goes through the SDK's own cross-plugin caller
+// (`useSdk().plugins.callRpc`), so bb owns the host route, auth and response
+// envelope. Each adapter keeps its own schema and reads only the fields it uses.
+import type { JsonValue } from "@get-bb/plugin-sdk/app";
+import type { z } from "zod";
 
-export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
+/** The part of `useSdk().plugins` this plugin uses, bound by the reading component. */
+export type PluginRpc = {
+  callRpc<T>(args: { pluginId: string; method: string; input?: JsonValue; outputSchema: z.ZodType<T> }): Promise<T>;
+};
 
-export async function callPlugin(pluginId: string, method: string, input: unknown, fetcher: Fetch = fetch): Promise<unknown> {
-  const response = await fetcher(`/api/v1/plugins/${encodeURIComponent(pluginId)}/rpc/${encodeURIComponent(method)}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(input ?? null),
-  });
-  const body = await response.json().catch(() => null) as { ok?: boolean; result?: unknown; error?: { message?: unknown } } | null;
-  if (response.status === 404) throw new PluginUnavailable(`The ${pluginId} plugin isn't installed or running.`);
-  if (!response.ok || body?.ok !== true) {
-    const message = typeof body?.error?.message === "string" ? body.error.message : `${pluginId} request failed (HTTP ${response.status}).`;
-    throw new Error(message);
-  }
-  return body.result;
+// bb answers a call to a plugin that isn't installed or running with these codes.
+const MISSING_PLUGIN_CODES = new Set(["plugin_not_found", "plugin_not_running"]);
+
+export function isPluginUnavailable(cause: unknown): boolean {
+  if (cause === null || typeof cause !== "object" || !("code" in cause)) return false;
+  return typeof cause.code === "string" && MISSING_PLUGIN_CODES.has(cause.code);
+}
+
+export function errorMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
 }
 
 export function relativeTime(iso: string, now = Date.now()): string {

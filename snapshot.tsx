@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { UrlLink } from "@get-bb/plugin-sdk/app";
+import { UrlLink, useSdk } from "@get-bb/plugin-sdk/app";
 import { authorName, loadGitHubProject, pullForIssue, type GitHubProject, type PullRequest } from "./github";
 import { loadLinearProject, loadTeamIssues, setProjectTeam, type LinearGroup, type LinearIssue, type LinearProject } from "./linear";
-import { relativeTime } from "./plugin-rpc";
+import { errorMessage, relativeTime } from "./plugin-rpc";
 
 const UP_NEXT_LIMIT = 5;
 const PULL_LIMIT = 6;
@@ -10,6 +10,7 @@ const PULL_LIMIT = 6;
 export type LinearState = { project: LinearProject | null; groups: LinearGroup[] | null; error: string | null; reload: () => void };
 
 export function useLinear(projectId: string, revision: number): LinearState {
+  const sdk = useSdk();
   const [project, setProject] = useState<LinearProject | null>(null);
   const [groups, setGroups] = useState<LinearGroup[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -17,27 +18,28 @@ export function useLinear(projectId: string, revision: number): LinearState {
   useEffect(() => {
     let current = true;
     setProject(null); setGroups(null); setError(null);
-    loadLinearProject(projectId).then(async result => {
+    loadLinearProject(projectId, sdk.plugins).then(async result => {
       if (!current) return;
       setProject(result);
       if (result.kind === "bound") {
-        const issues = await loadTeamIssues(result.team.key);
+        const issues = await loadTeamIssues(result.team.key, sdk.plugins);
         if (current) setGroups(issues);
       }
-    }).catch(cause => { if (current) setError(cause instanceof Error ? cause.message : String(cause)); });
+    }).catch(cause => { if (current) setError(errorMessage(cause)); });
     return () => { current = false; };
-  }, [projectId, revision, reloads]);
+  }, [projectId, revision, reloads, sdk]);
   return { project, groups, error, reload: () => bump(value => value + 1) };
 }
 
 export function useGitHub(projectId: string, revision: number): GitHubProject | null {
+  const sdk = useSdk();
   const [state, setState] = useState<GitHubProject | null>(null);
   useEffect(() => {
     let current = true;
     setState(null);
-    loadGitHubProject(projectId).then(result => { if (current) setState(result); });
+    loadGitHubProject(projectId, sdk.plugins).then(result => { if (current) setState(result); });
     return () => { current = false; };
-  }, [projectId, revision]);
+  }, [projectId, revision, sdk]);
   return state;
 }
 
@@ -93,23 +95,37 @@ function IssueRow({ issue, tone, pulls, showState }: { issue: LinearIssue; tone:
 export function LinearCard({ projectId, linear, pulls }: { projectId: string; linear: LinearState; pulls: PullRequest[] }) {
   const { project, groups } = linear;
   const [choice, setChoice] = useState("");
+  const sdk = useSdk();
   const [busy, setBusy] = useState(false);
   const [changing, setChanging] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The reload after a change replaces `project`, so this effect must not clear
+  // an error the change reported; `change()` clears it when the next one starts.
   useEffect(() => {
-    setChanging(false); setError(null);
+    setChanging(false);
     setChoice(project?.kind === "unbound" ? project.suggested ?? project.teams[0]?.id ?? "" : project?.kind === "bound" ? project.team.id : "");
   }, [project]);
   if (project?.kind === "unavailable") return null;
   async function change(next: { bind: string } | { unbind: string }) {
     setBusy(true); setError(null);
+    const previous = project?.kind === "bound" && "bind" in next && project.team.id !== next.bind ? project.team.id : null;
     try {
-      if ("bind" in next && project?.kind === "bound" && project.team.id !== next.bind) await setProjectTeam(projectId, { unbind: project.team.id });
-      await setProjectTeam(projectId, next);
-      linear.reload();
+      // Bind before unbinding: a refused bind leaves the current team in place.
+      await setProjectTeam(projectId, next, sdk.plugins);
+      if (previous) {
+        try {
+          await setProjectTeam(projectId, { unbind: previous }, sdk.plugins);
+        } catch (cause) {
+          setError(`Linked the new team, but couldn't unlink the old one: ${errorMessage(cause)}`);
+        }
+      }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally { setBusy(false); }
+      setError(errorMessage(cause));
+    } finally {
+      // Reload either way so the card shows the binding Linear actually stores.
+      setBusy(false);
+      linear.reload();
+    }
   }
   const bound = project?.kind === "bound" ? project : null;
   const picker = project && (project.kind === "unbound" || changing) && <div className="flex flex-wrap items-center gap-2">
@@ -157,7 +173,8 @@ export function GitHubCard({ github }: { github: GitHubProject | null }) {
   const [showDependencies, setShowDependencies] = useState(false);
   if (github?.kind === "hidden") return null;
   const ready = github?.kind === "ready" ? github : null;
-  const synced = ready?.lastSyncedAt ? relativeTime(new Date(ready.lastSyncedAt).toISOString()) : null;
+  // `lastSyncedAt` is already validated: an unparseable stored time is null.
+  const synced = ready?.lastSyncedAt ? relativeTime(ready.lastSyncedAt) : null;
   const pullRow = (pull: PullRequest) => <Row key={pull.number} lead={`#${pull.number}`} title={pull.title} href={pull.url}
     trailing={`${authorName(pull.author)} · ${relativeTime(pull.updatedAt)}`} />;
   return <Card

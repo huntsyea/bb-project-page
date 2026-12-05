@@ -11,7 +11,7 @@ function ProjectTitleLinks() {
   return null;
 }
 
-function ProjectHome({ projectId, data, revision, onRefresh }: { projectId: string; data: ProjectPageData | null; revision: number; onRefresh: () => void }) {
+function ProjectHome({ projectId, data, loading, revision, onRefresh }: { projectId: string; data: ProjectPageData | null; loading: boolean; revision: number; onRefresh: () => void }) {
   const navigate = useBbNavigate();
   const linear = useLinear(projectId, revision);
   const github = useGitHub(projectId, revision);
@@ -34,7 +34,7 @@ function ProjectHome({ projectId, data, revision, onRefresh }: { projectId: stri
       <GitHubCard github={github} />
     </div>
     <section aria-label="Project README" className="min-w-0 border-t border-border pt-6">
-      {!data && <p role="status" className="project-page-muted">Loading README…</p>}
+      {loading && <p role="status" className="project-page-muted">Loading README…</p>}
       {data?.error && (noCheckout ? <p className="project-page-muted">No checkout connected, so there's no README to show.</p> : <p role="alert" className="text-sm text-destructive">{data.error}</p>)}
       {data?.readme ? <>
         <p className="project-page-footnote mb-4 mt-0">{data.readme.path}</p>
@@ -47,11 +47,11 @@ function ProjectHome({ projectId, data, revision, onRefresh }: { projectId: stri
 // The page read is a plain RPC query: the SDK owns the shared cache, retries,
 // staleness and refetch, so this component keeps only the snapshot revision.
 function ProjectPanel({ projectId }: { projectId: string }) {
-  const { data, error, refetch } = experimental_useRpcQuery({ contract: rpcContract, method: "page", input: { projectId } });
+  const { data, error, isLoading, refetch } = experimental_useRpcQuery({ contract: rpcContract, method: "page", input: { projectId } });
   const [revision, bump] = useState(0);
   const refresh = () => { void refetch(); bump(value => value + 1); };
   return <>
-    <ProjectHome projectId={projectId} data={data ?? null} revision={revision} onRefresh={refresh} />
+    <ProjectHome projectId={projectId} data={data ?? null} loading={isLoading} revision={revision} onRefresh={refresh} />
     {error && <div role="alert" className="text-sm text-destructive"><p>{error.message}</p><button className="project-page-button mt-3" onClick={refresh}>Try again</button></div>}
   </>;
 }
