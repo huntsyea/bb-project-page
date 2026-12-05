@@ -16,10 +16,10 @@
     "app": "./app.tsx"
   },
   "dependencies": {
+    "@get-bb/plugin-sdk": "0.6.216",
     "zod": "^4.3.6"
   },
   "devDependencies": {
-    "@get-bb/plugin-sdk": "0.6.216",
     "@pierre/diffs": "~1.2.12",
     "@radix-ui/react-alert-dialog": "^1.2.1",
     "@radix-ui/react-context-menu": "^2.4.1",

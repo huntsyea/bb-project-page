@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { definePluginApp, Markdown, UrlLink, useBbNavigate, useRpc, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
-import type { ProjectPageData, rpcContract } from "./server";
+import { definePluginApp, experimental_useRpcQuery, Markdown, UrlLink, useBbNavigate, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
+import { rpcContract, type ProjectPageData } from "./server";
 import { mountProjectTitleLinks } from "./title-link";
 import { GitHubCard, LinearCard, SnapshotStats, useGitHub, useLinear } from "./snapshot";
 import "./app.css";
@@ -44,33 +44,35 @@ function ProjectHome({ projectId, data, revision, onRefresh }: { projectId: stri
   </>;
 }
 
+// The page read is a plain RPC query: the SDK owns the shared cache, retries,
+// staleness and refetch, so this component keeps only the snapshot revision.
+function ProjectPanel({ projectId }: { projectId: string }) {
+  const { data, error, refetch } = experimental_useRpcQuery({ contract: rpcContract, method: "page", input: { projectId } });
+  const [revision, bump] = useState(0);
+  const refresh = () => { void refetch(); bump(value => value + 1); };
+  return <>
+    <ProjectHome projectId={projectId} data={data ?? null} revision={revision} onRefresh={refresh} />
+    {error && <div role="alert" className="text-sm text-destructive"><p>{error.message}</p><button className="project-page-button mt-3" onClick={refresh}>Try again</button></div>}
+  </>;
+}
+
+function ProjectList() {
+  const navigate = useBbNavigate();
+  const { data, error, isLoading, refetch } = experimental_useRpcQuery({ contract: rpcContract, method: "projects", input: null });
+  return <>
+    <div className="grid gap-2">
+      {data?.map(project => <button key={project.id} className="project-page-choice" onClick={() => navigate.toPluginPanel("home", { subPath: project.id })}>{project.name}<span aria-hidden="true">↗</span></button>)}
+      {!error && <p role="status" className="text-muted-foreground">{isLoading ? "Loading projects…" : data?.length === 0 ? "No projects to show." : ""}</p>}
+    </div>
+    {error && <div role="alert" className="text-sm text-destructive"><p>{error.message}</p><button className="project-page-button mt-3" onClick={() => void refetch()}>Try again</button></div>}
+  </>;
+}
+
 function ProjectPage({ subPath }: PluginNavPanelProps) {
   const projectId = subPath.replace(/^\/+|\/+$/g, "");
-  const rpc = useRpc<typeof rpcContract>();
-  const navigate = useBbNavigate();
-  const [projects, setProjects] = useState<{ id: string; name: string }[] | null>(null);
-  const [data, setData] = useState<ProjectPageData | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [revision, refresh] = useState(0);
-  useEffect(() => {
-    let current = true;
-    setData(null); setError(null); setProjects(null);
-    if (!projectId) {
-      rpc.call("projects").then(result => { if (current) setProjects(result); }, cause => { if (current) setError(String(cause)); });
-    } else {
-      rpc.call("page", { projectId }).then(result => { if (current) setData(result); }, cause => { if (current) setError(String(cause)); });
-    }
-    return () => { current = false; };
-  }, [rpc, projectId, revision]);
   return <div data-project-page-id={projectId || undefined} className="project-page h-full min-h-0 overflow-y-auto">
     <div className="mx-auto w-full max-w-3xl px-5 py-6 md:px-8 md:py-8">
-      {!projectId ? <div className="grid gap-2">
-        {projects?.map(project => <button key={project.id} className="project-page-choice" onClick={() => navigate.toPluginPanel("home", { subPath: project.id })}>{project.name}<span aria-hidden="true">↗</span></button>)}
-        {!error && <p role="status" className="text-muted-foreground">{projects === null ? "Loading projects…" : projects.length === 0 ? "No projects to show." : ""}</p>}
-      </div> : <>
-        <ProjectHome projectId={projectId} data={data} revision={revision} onRefresh={() => refresh(value => value + 1)} />
-      </>}
-      {error && <div role="alert" className="text-sm text-destructive"><p>{error}</p><button className="project-page-button mt-3" onClick={() => refresh(value => value + 1)}>Try again</button></div>}
+      {projectId ? <ProjectPanel projectId={projectId} /> : <ProjectList />}
     </div>
   </div>;
 }
