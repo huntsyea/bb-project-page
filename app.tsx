@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { definePluginApp, experimental_useRpcQuery, Markdown, UrlLink, useBbNavigate, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
-import { rpcContract, type ProjectPageData } from "./server";
+import { rpcContract, type ProjectPageData } from "./contract";
 import { mountProjectTitleLinks } from "./title-link";
 import { GitHubCard, LinearCard, SnapshotStats, useGitHub, useLinear } from "./snapshot";
 import "./app.css";

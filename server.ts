@@ -1,20 +1,6 @@
-import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
-import { z } from "zod";
+import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { repositoryUrl, selectReadme } from "./project-data";
-
-const projectSchema = z.object({ id: z.string(), name: z.string() });
-const pageSchema = z.object({
-  project: projectSchema,
-  repositoryUrl: z.string().nullable(),
-  checkoutPath: z.string().nullable(),
-  readme: z.object({ path: z.string(), content: z.string() }).nullable(),
-  error: z.string().nullable(),
-});
-export type ProjectPageData = z.infer<typeof pageSchema>;
-export const rpcContract = defineRpcContract({
-  projects: { input: z.null(), output: z.array(projectSchema) },
-  page: { input: z.object({ projectId: z.string().min(1).max(200) }), output: pageSchema },
-});
+import { rpcContract, type ProjectPageData } from "./contract";
 
 export default function plugin(bb: BbPluginApi) {
   async function page(projectId: string): Promise<ProjectPageData> {
