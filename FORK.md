@@ -27,20 +27,22 @@ typecheck, the tests and `bb plugin types --check`.
 | The homepage opens with a snapshot of the project's work: stat tiles, a Linear card with the project's bound team (or a picker to link one) and its in-progress plus next five issues, and a Pull requests card from the GitHub plugin's cache with dependency-bot updates collapsed. An issue identifier in an open PR title gets a `PR #n` chip. | `snapshot.tsx`, `linear.ts`, `github.ts`, `plugin-rpc.ts`, `app.css`, `skills/project-page/SKILL.md` |
 | The current project's sidebar title carries the selected state while its homepage is open, and the mobile drawer closes through its native toggle after a title opens the page. | `title-link.ts`, `app.css` |
 | The homepage route is registered with `experimental_hideFromNavigation`, so it has no sidebar, More or command-palette entry; only a project title opens it. This replaced CSS that matched BB's internal navigation item attributes. | `app.tsx`, `app.css` |
-| The page read and the project list are live RPC reads (`experimental_useRpcQuery`) instead of an effect plus hand-rolled loading, error and revision state. | `app.tsx` |
+| The page read, the project list and both cards read through the plugin's own RPC (`useRpc().call`) with type-only imports, so the browser bundle carries no schema library: `dist/app.js` is 18,662 bytes with no zod, against 10,567 on `main` before this work. | `app.tsx`, `snapshot.tsx` |
 | `subPath` is decoded per segment before use, as SDK 0.6 documents; the panel's one segment is a project id. | `app.tsx` |
-| The RPC schemas live in `contract.ts`, shared by the server registration and the app's query hook. It imports the SDK type-only and types the contract with `satisfies PluginRpcContract`, so the app never loads SDK code and the SDK stays a dev dependency. | `contract.ts`, `server.ts`, `app.tsx` |
-| The Linear and GitHub cards read the other plugins through `useSdk().plugins.callRpc` with their own output schemas; bb owns the host route, auth and response envelope. A plugin that isn't installed or running still hides its card, recognised by the `plugin_not_found`/`plugin_not_running` code. | `plugin-rpc.ts`, `linear.ts`, `github.ts`, `snapshot.tsx` |
-| Switching a project's Linear team binds the new team before unlinking the old one, so a refused bind leaves the current team in place; the card reloads the binding after any outcome and keeps the failure message through that reload. | `snapshot.tsx` |
+| The RPC contract lives in `server.ts`: `projects`, `page`, and the card reads `linear` and `github` plus the writes `linearBind` and `linearUnbind`. The app imports it type-only, so the SDK stays a dev dependency and the browser never loads the contract, zod or the adapters. | `server.ts`, `app.tsx`, `snapshot.tsx` |
+| The cards' server handlers read Linear and the GitHub plugin through `bb.sdk.plugins.callRpc` with their own output schemas, so bb owns the host route, auth and response envelope. A plugin that isn't installed or running still hides its card, recognised by the `plugin_not_found`/`plugin_not_running` code. | `server.ts`, `plugin-rpc.ts`, `linear.ts`, `github.ts` |
+| Switching a project's Linear team is one `bind`: Linear makes the new team primary and demotes the previous one to writable, and the card sends no follow-up unbind, so it can never remove a binding another client restored. A refused bind leaves the current team in place; the card reloads the binding after any outcome and keeps the failure message through that reload. | `snapshot.tsx`, `server.ts` |
 | An unparseable GitHub sync time is dropped, so the card shows no sync label instead of failing to render. | `github.ts`, `snapshot.tsx` |
-| The README loading line follows the page query's `isLoading`, so a failed read shows the error and retry only. | `app.tsx` |
-| Frontend tests render the panel through `@get-bb/plugin-sdk/testing/app`: the hidden registration, a rendered homepage, the retry on a failed read with no loading line, the decoded project id, an unparseable sync time, and both Linear switch orders. | `app.test.tsx` |
+| Each card is keyed by project id, so a refusal message or an expanded dependency list never follows the user to another project; a reload of the same project keeps the message. | `app.tsx` |
+| The README loading line follows the read's own pending state, so a failed read shows the error and retry only. | `app.tsx` |
+| Frontend tests render the panel through `@get-bb/plugin-sdk/testing/app` with the contract: the hidden registration, a rendered homepage, the retry on a failed read with no loading line, the decoded project id, a card with no usable sync time, one bind and no unlink for a switch, a refused bind, and no error carried into the next project. | `app.test.tsx` |
 
 Keep the plugin id `project-page`: the CLI (`bb project-page show`) and the
 `/plugins/project-page/home/<project-id>` route are part of it. The Linear and
 GitHub adapters depend on those plugins' RPC method names, inputs and result
 shapes (`bindings`, `bind`, `unbind`, `panel`; `status`, `listItems`); a change
-there breaks the cards, not the page.
+there breaks the cards, not the page. `linearBind` and `linearUnbind` are ours
+and are only called by this page.
 
 ## BBP-85 SDK 0.6.216 upgrade — 2026-12-05
 
@@ -50,25 +52,27 @@ the upgrade itself starts from a committed tree.
 
 Baseline on the unchanged worktree: `npm run typecheck` passed, `npm test` passed
 5 files / 22 tests, `bb plugin build` passed, `bb plugin types --check` failed on
-the 0.5.9 pin. Now: typecheck passes, `npm test` passes 6 files / 30 tests,
+the 0.5.9 pin. Now: typecheck passes, `npm test` passes 6 files / 33 tests,
 `bb plugin build` passes, `bb plugin types --check` passes, and `npm ci` from an
 empty `node_modules` passes with `zod` as the only non-dev package.
 
 The 0.5.9 → 0.6.216 repin broke nothing in this plugin: it used no removed or
-renamed member. The adoptions are the hidden route, the live RPC reads, the SDK's
-cross-plugin caller and the shared contract module. `dist/app.js` is 215396 bytes
-and `dist/server.js` 208401; `dist/app.meta.json` lists only `jsxRuntime`,
+renamed member. The adoptions are the hidden route and the SDK's cross-plugin
+caller, now used by the cards' server handlers.
+
+Bundle sizes matter here: `dist/app.js` is 18,662 bytes with no zod bytes and no
+chunks, against 10,567 bytes on `main`. The difference is the snapshot cards'
+UI and helpers; the schema library stays on the server, where `dist/server.js`
+grew to 214,340 bytes. `dist/app.meta.json` lists only `jsxRuntime`,
 `pluginSdkApp` and `react`, so the app loads no backend SDK code at runtime.
 
-Two behaviours of the live reads are worth knowing, because they are easy to
-read as bugs. The SDK's read cache is shared and fresh for two seconds with no
-polling: a read refetches when it is invalidated, when the plugin reconnects, or
-when a focus/online event finds it stale while BB's realtime connection is down.
-Separately, the page's Refresh button still bumps a local revision, which
-re-reads the page through `refetch` and also remounts the Linear and GitHub
-reads. Those two clear their own state during a re-read, so pressing Refresh
-keeps the README and briefly empties the cards. The hidden-route flag also keeps
-the panel out of the command palette, not just the sidebar and More menu.
+The page reads through the plugin's own RPC rather than the SDK's read cache:
+there is no polling, no shared cache, and no reconnect-triggered refresh. Refresh
+bumps a local revision, which re-reads the page and remounts the Linear and
+GitHub reads. Those two clear their own state during a re-read, so pressing
+Refresh keeps the README and briefly empties the cards. The hidden-route flag
+also keeps the panel out of the command palette, not just the sidebar and More
+menu.
 
 ## Taking an upstream update
 
