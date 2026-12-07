@@ -33,7 +33,7 @@ typecheck, the tests and `bb plugin types --check`.
 | The cards' server handlers read Linear and the GitHub plugin through `bb.sdk.plugins.callRpc` with their own output schemas, so bb owns the host route, auth and response envelope. A plugin that isn't installed or running still hides its card, recognised by the `plugin_not_found`/`plugin_not_running` code. | `server.ts`, `plugin-rpc.ts`, `linear.ts`, `github.ts` |
 | Switching a project's Linear team is one `bind`: Linear makes the new team primary and demotes the previous one to writable, and the card sends no follow-up unbind, so it can never remove a binding another client restored. A refused bind leaves the current team in place; the card reloads the binding after any outcome and keeps the failure message through that reload. | `snapshot.tsx`, `server.ts` |
 | An unparseable GitHub sync time is dropped, so the card shows no sync label instead of failing to render. | `github.ts`, `snapshot.tsx` |
-| Each card is keyed by project id, so a refusal message or an expanded dependency list never follows the user to another project; a reload of the same project keeps the message. | `app.tsx` |
+| The project panel and both cards are keyed by project id, so page data, the reload counter and callback, a refusal message and the dependency disclosure all belong to one project: a switch shows none of the previous project's page, and a write that lands after it cannot re-read or close anything on the next one. A reload of the same project still keeps its message. | `app.tsx` |
 | The README loading line follows the read's own pending state, so a failed read shows the error and retry only. | `app.tsx` |
 | Frontend tests render the panel through `@get-bb/plugin-sdk/testing/app` with the contract: the hidden registration, a rendered homepage, the retry on a failed read with no loading line, the decoded project id, a card with no usable sync time, one bind and no unlink for a switch, a refused bind, and no error carried into the next project. | `app.test.tsx` |
 
@@ -52,7 +52,7 @@ the upgrade itself starts from a committed tree.
 
 Baseline on the unchanged worktree: `npm run typecheck` passed, `npm test` passed
 5 files / 22 tests, `bb plugin build` passed, `bb plugin types --check` failed on
-the 0.5.9 pin. Now: typecheck passes, `npm test` passes 6 files / 33 tests,
+the 0.5.9 pin. Now: typecheck passes, `npm test` passes 6 files / 35 tests,
 `bb plugin build` passes, `bb plugin types --check` passes, and `npm ci` from an
 empty `node_modules` passes with `zod` as the only non-dev package.
 
