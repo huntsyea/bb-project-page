@@ -47,4 +47,3 @@ export async function loadGitHubProject(projectId: string, rpc: PluginRpc): Prom
     return { kind: "error", message: errorMessage(cause) };
   }
 }
-
