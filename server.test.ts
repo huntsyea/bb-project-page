@@ -29,9 +29,15 @@ test('distinguishes missing README from unavailable host and oversized content',
   expect(await huge.behavior.callRpc('page', { projectId: 'p1' })).toMatchObject({ readme: null, error: expect.stringContaining('too large') });
 });
 test('imports only public SDK surfaces', async () => {
-  // The frontend tests drive events through Testing Library, the SDK's declared test peer.
-  const result = await experimental_scanPublicSdkOnly(process.cwd(), { allow: [/^react$/, /^@testing-library\/react$/] });
-  expect(result.violations).toEqual([]); expect(result.privateDependencies).toEqual([]);
+  // Testing Library is the SDK's declared frontend test peer, and only that:
+  // the exception is checked against the importing file, so production code fails.
+  const testPeer = (specifier: string, file: string) => specifier === '@testing-library/react' && /\.test\.tsx?$/.test(file);
+  const result = await experimental_scanPublicSdkOnly(process.cwd(), { allow: [/^react$/] });
+  expect(result.violations.filter(violation => !testPeer(violation.specifier, violation.file))).toEqual([]);
+  expect(result.violations.filter(violation => violation.specifier === '@testing-library/react').map(violation => violation.file)).toEqual(['app.test.tsx']);
+  expect(testPeer('@testing-library/react', 'app.tsx')).toBe(false);
+  expect(testPeer('@testing-library/react', 'snapshot.tsx')).toBe(false);
+  expect(result.privateDependencies).toEqual([]);
 });
 
 test('serves the cards through its own rpc with one bind for a switch', async () => {
