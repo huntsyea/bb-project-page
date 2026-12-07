@@ -110,7 +110,10 @@ function ProjectPage({ subPath }: PluginNavPanelProps) {
   const projectId = projectIdFrom(subPath);
   return <div data-project-page-id={projectId || undefined} className="project-page h-full min-h-0 overflow-y-auto">
     <div className="mx-auto w-full max-w-3xl px-5 py-6 md:px-8 md:py-8">
-      {projectId ? <ProjectPanel projectId={projectId} /> : <ProjectList />}
+      {/* Keyed by project: the page data, its reload counter and its reload
+          callback belong to one project, and a late response from the previous
+          one cannot reach this subtree. */}
+      {projectId ? <ProjectPanel key={projectId} projectId={projectId} /> : <ProjectList />}
     </div>
   </div>;
 }

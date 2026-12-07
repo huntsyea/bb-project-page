@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test } from "vitest";
-import { fireEvent } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import { loadPluginApp, renderSlot, type RenderSlotOptions, type RenderedSlot } from "@get-bb/plugin-sdk/testing/app";
 import { rpcContract } from "./server";
 
@@ -11,6 +11,8 @@ const page = {
   readme: { path: "README.md", content: "# Hello README" },
   error: null,
 };
+const pageA = { project: { id: "p1", name: "Project A" }, repositoryUrl: "https://github.com/a/repo", checkoutPath: "/a", readme: { path: "A.md", content: "# A" }, error: null };
+const pageB = { project: { id: "p2", name: "Project B" }, repositoryUrl: "https://github.com/b/repo", checkoutPath: "/b", readme: { path: "B.md", content: "# B" }, error: null };
 const team = (key: string) => ({ id: `id-${key}`, key, name: `Team ${key}`, color: "#5e6ad2" });
 const boundTo = (primary: string) => ({ project: { kind: "bound" as const, workspaceName: "acme", team: team(primary), sentence: "Bound.", teams: [team("TA"), team("TB")] }, groups: [], error: null });
 const pull = { repo: "o/r", number: 7, title: "Feature work", author: "huntsyea", url: "https://github.com/o/r/pull/7", updatedAt: "2026-09-24T00:00:00Z", labels: [] };
@@ -116,4 +118,56 @@ test("a failed switch in one project leaves no error in the next project", async
   rendered.lifecycle.rerender(<Panel subPath="p2" />);
   expect(await rendered.findByText(/Team TA · TA/)).toBeTruthy();
   expect(rendered.queryByText("Team is busy")).toBeNull();
+});
+
+test("a failed read after navigating shows none of the previous project's page", async () => {
+  const app = await loadPluginApp(() => import("./app"));
+  const Panel = app.navPanels[0]!.component;
+  let failB = false;
+  rendered = renderSlot(app.navPanels[0]!, { subPath: "p1" }, {
+    rpc: handlers({
+      page: ({ projectId }) => {
+        if (projectId === "p2" && failB) throw new Error("Host is offline");
+        return projectId === "p1" ? pageA : pageB;
+      },
+    }),
+    experimental_rpcContract: rpcContract,
+  });
+  expect(await rendered.findByText("Project A")).toBeTruthy();
+  expect(await rendered.findByText("A.md")).toBeTruthy();
+  failB = true;
+  rendered.lifecycle.rerender(<Panel subPath="p2" />);
+  expect(await rendered.findByText("Host is offline")).toBeTruthy();
+  expect(rendered.queryByText("Project A")).toBeNull();
+  expect(rendered.queryByText("A.md")).toBeNull();
+  expect(rendered.queryByText(/github\.com\/a\/repo/)).toBeNull();
+});
+
+test("a write that finishes after navigating does not reload or close the next project's picker", async () => {
+  const app = await loadPluginApp(() => import("./app"));
+  const Panel = app.navPanels[0]!.component;
+  let releaseBind: (() => void) | undefined;
+  const bindArrived = new Promise<void>(resolve => { releaseBind = resolve; });
+  let bindFinished = false;
+  rendered = renderSlot(app.navPanels[0]!, { subPath: "p1" }, {
+    rpc: handlers({
+      page: ({ projectId }) => projectId === "p1" ? pageA : pageB,
+      linear: () => boundTo("TA"),
+      linearBind: async () => { await bindArrived; bindFinished = true; return { ok: true }; },
+    }),
+    experimental_rpcContract: rpcContract,
+  });
+  // Start a write in A and leave it pending.
+  await openSwitcher(rendered);
+  // Move to B, which has its own page and its own binding, and open B's picker.
+  rendered.lifecycle.rerender(<Panel subPath="p2" />);
+  expect(await rendered.findByText("Project B")).toBeTruthy();
+  fireEvent.click(await rendered.findByRole("button", { name: "Change" }));
+  expect(rendered.getByLabelText("Linear team")).toBeTruthy();
+  const linearReads = rendered.inspection.rpcCalls.filter(call => call.method === "linear").length;
+  // A's write lands now; it must not reach B's page or card.
+  await act(async () => { releaseBind!(); await Promise.resolve(); });
+  expect(bindFinished).toBe(true);
+  expect(rendered.inspection.rpcCalls.filter(call => call.method === "linear").length).toBe(linearReads);
+  expect(rendered.getByLabelText("Linear team")).toBeTruthy();
 });
