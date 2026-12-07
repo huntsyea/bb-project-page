@@ -1,10 +1,11 @@
-// Another plugin's RPC goes through the SDK's own cross-plugin caller
-// (`useSdk().plugins.callRpc`), so bb owns the host route, auth and response
-// envelope. Each adapter keeps its own schema and reads only the fields it uses.
-import type { JsonValue } from "@get-bb/plugin-sdk/app";
+// Other plugins' RPC goes through the SDK's cross-plugin caller
+// (`bb.sdk.plugins.callRpc`), which bb provides on the server. The cards read it
+// there so the browser bundle stays free of zod; each adapter keeps its own
+// schema and reads only the fields it uses.
+import type { JsonValue } from "@get-bb/plugin-sdk";
 import type { z } from "zod";
 
-/** The part of `useSdk().plugins` this plugin uses, bound by the reading component. */
+/** The part of `bb.sdk.plugins` this plugin uses. */
 export type PluginRpc = {
   callRpc<T>(args: { pluginId: string; method: string; input?: JsonValue; outputSchema: z.ZodType<T> }): Promise<T>;
 };

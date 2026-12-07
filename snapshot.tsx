@@ -1,7 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { UrlLink, useSdk } from "@get-bb/plugin-sdk/app";
-import { authorName, loadGitHubProject, pullForIssue, type GitHubProject, type PullRequest } from "./github";
-import { loadLinearProject, loadTeamIssues, setProjectTeam, type LinearGroup, type LinearIssue, type LinearProject } from "./linear";
+import { UrlLink, useRpc } from "@get-bb/plugin-sdk/app";
+import type { LinearSnapshot, rpcContract } from "./server";
+import type { LinearGroup, LinearIssue, LinearProject } from "./linear";
+import type { GitHubProject } from "./github";
+import { authorName, pullForIssue, type PullRequest } from "./pull-requests";
 import { errorMessage, relativeTime } from "./plugin-rpc";
 
 const UP_NEXT_LIMIT = 5;
@@ -10,36 +12,41 @@ const PULL_LIMIT = 6;
 export type LinearState = { project: LinearProject | null; groups: LinearGroup[] | null; error: string | null; reload: () => void };
 
 export function useLinear(projectId: string, revision: number): LinearState {
-  const sdk = useSdk();
-  const [project, setProject] = useState<LinearProject | null>(null);
-  const [groups, setGroups] = useState<LinearGroup[] | null>(null);
+  const rpc = useRpc<typeof rpcContract>();
+  const [snapshot, setSnapshot] = useState<LinearSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloads, bump] = useState(0);
   useEffect(() => {
     let current = true;
-    setProject(null); setGroups(null); setError(null);
-    loadLinearProject(projectId, sdk.plugins).then(async result => {
-      if (!current) return;
-      setProject(result);
-      if (result.kind === "bound") {
-        const issues = await loadTeamIssues(result.team.key, sdk.plugins);
-        if (current) setGroups(issues);
-      }
-    }).catch(cause => { if (current) setError(errorMessage(cause)); });
+    setSnapshot(null); setError(null);
+    rpc.call("linear", { projectId }).then(result => {
+      if (current) setSnapshot(result);
+    }, cause => {
+      if (current) setError(errorMessage(cause));
+    });
     return () => { current = false; };
-  }, [projectId, revision, reloads, sdk]);
-  return { project, groups, error, reload: () => bump(value => value + 1) };
+  }, [rpc, projectId, revision, reloads]);
+  return {
+    project: snapshot?.project ?? null,
+    groups: snapshot?.groups ?? null,
+    error: snapshot?.error ?? error,
+    reload: () => bump(value => value + 1),
+  };
 }
 
 export function useGitHub(projectId: string, revision: number): GitHubProject | null {
-  const sdk = useSdk();
+  const rpc = useRpc<typeof rpcContract>();
   const [state, setState] = useState<GitHubProject | null>(null);
   useEffect(() => {
     let current = true;
     setState(null);
-    loadGitHubProject(projectId, sdk.plugins).then(result => { if (current) setState(result); });
+    rpc.call("github", { projectId }).then(result => {
+      if (current) setState(result);
+    }, cause => {
+      if (current) setState({ kind: "error", message: errorMessage(cause) });
+    });
     return () => { current = false; };
-  }, [projectId, revision, sdk]);
+  }, [rpc, projectId, revision]);
   return state;
 }
 
@@ -93,9 +100,9 @@ function IssueRow({ issue, tone, pulls, showState }: { issue: LinearIssue; tone:
 }
 
 export function LinearCard({ projectId, linear, pulls }: { projectId: string; linear: LinearState; pulls: PullRequest[] }) {
+  const rpc = useRpc<typeof rpcContract>();
   const { project, groups } = linear;
   const [choice, setChoice] = useState("");
-  const sdk = useSdk();
   const [busy, setBusy] = useState(false);
   const [changing, setChanging] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -108,17 +115,11 @@ export function LinearCard({ projectId, linear, pulls }: { projectId: string; li
   if (project?.kind === "unavailable") return null;
   async function change(next: { bind: string } | { unbind: string }) {
     setBusy(true); setError(null);
-    const previous = project?.kind === "bound" && "bind" in next && project.team.id !== next.bind ? project.team.id : null;
     try {
-      // Bind before unbinding: a refused bind leaves the current team in place.
-      await setProjectTeam(projectId, next, sdk.plugins);
-      if (previous) {
-        try {
-          await setProjectTeam(projectId, { unbind: previous }, sdk.plugins);
-        } catch (cause) {
-          setError(`Linked the new team, but couldn't unlink the old one: ${errorMessage(cause)}`);
-        }
-      }
+      // One call. Linear binds the new primary and demotes the incumbent itself,
+      // so a follow-up unlink could remove a binding another client restored.
+      if ("bind" in next) await rpc.call("linearBind", { projectId, teamId: next.bind });
+      else await rpc.call("linearUnbind", { projectId, teamId: next.unbind });
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -173,7 +174,7 @@ export function GitHubCard({ github }: { github: GitHubProject | null }) {
   const [showDependencies, setShowDependencies] = useState(false);
   if (github?.kind === "hidden") return null;
   const ready = github?.kind === "ready" ? github : null;
-  // `lastSyncedAt` is already validated: an unparseable stored time is null.
+  // `lastSyncedAt` is already validated on the server: an unparseable stored time is null.
   const synced = ready?.lastSyncedAt ? relativeTime(ready.lastSyncedAt) : null;
   const pullRow = (pull: PullRequest) => <Row key={pull.number} lead={`#${pull.number}`} title={pull.title} href={pull.url}
     trailing={`${authorName(pull.author)} · ${relativeTime(pull.updatedAt)}`} />;
@@ -184,6 +185,7 @@ export function GitHubCard({ github }: { github: GitHubProject | null }) {
   >
     {!github && <p role="status" className="project-page-muted">Loading…</p>}
     {github?.kind === "error" && <p role="alert" className="text-sm text-destructive">{github.message}</p>}
+
     {ready && (ready.pulls.length === 0 && ready.dependencies.length === 0 ? <p className="project-page-muted">No open pull requests.</p> : <>
       {ready.pulls.length > 0 && <ul>{ready.pulls.slice(0, PULL_LIMIT).map(pullRow)}</ul>}
       {ready.pulls.length > PULL_LIMIT && <p className="project-page-muted mt-1">+{ready.pulls.length - PULL_LIMIT} more</p>}

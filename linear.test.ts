@@ -10,7 +10,7 @@ const bindings = {
   teams: [team("ORI"), team("PERS")],
 };
 
-/** Stands in for `useSdk().plugins`: records the call and validates the output like the host does. */
+/** Stands in for `bb.sdk.plugins`: records the call and validates the output like the host does. */
 function host(responses: Record<string, unknown>, failure?: { code: string; message: string }) {
   const calls: { pluginId: string; method: string; input: unknown }[] = [];
   const rpc: PluginRpc = {

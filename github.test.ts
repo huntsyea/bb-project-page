@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { authorName, loadGitHubProject, pullForIssue, syncTimestamp, type PullRequest } from "./github";
+import { loadGitHubProject, syncTimestamp } from "./github";
+import { authorName, pullForIssue, type PullRequest } from "./pull-requests";
 import type { PluginRpc } from "./plugin-rpc";
 
 const pull = (number: number, title: string, author: string): PullRequest => ({ repo: "o/r", number, title, author, url: `https://github.com/o/r/pull/${number}`, updatedAt: "2026-09-24T00:00:00Z", labels: [] });
 const status = (overrides = {}) => ({ ghOk: true, ghState: "ready", ghError: null, repos: [{ repo: "o/r", projectId: "p1" }], lastSyncedAt: null, ...overrides });
 
-/** Stands in for `useSdk().plugins`: records the call and validates the output like the host does. */
+/** Stands in for `bb.sdk.plugins`: records the call and validates the output like the host does. */
 function host(responses: Record<string, unknown>, missing = false) {
   const calls: { pluginId: string; method: string; input: unknown }[] = [];
   const rpc: PluginRpc = {

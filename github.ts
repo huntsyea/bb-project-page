@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { errorMessage, isPluginUnavailable, type PluginRpc } from "./plugin-rpc";
+import { isDependencyUpdate, type PullRequest } from "./pull-requests";
 
 // The built-in GitHub plugin tracks each project's GitHub remote and caches its open PRs.
 const statusSchema = z.object({
@@ -17,7 +18,6 @@ const pullSchema = z.object({
   updatedAt: z.string(),
   labels: z.array(z.string()).default([]),
 });
-export type PullRequest = z.infer<typeof pullSchema>;
 const itemsSchema = z.object({ items: z.array(z.unknown()) });
 
 export type GitHubProject =
@@ -31,10 +31,6 @@ export function syncTimestamp(raw: string | number | null): string | null {
   const time = new Date(raw).getTime();
   return Number.isFinite(time) ? new Date(time).toISOString() : null;
 }
-
-const DEPENDENCY_BOTS = new Set(["app/dependabot", "dependabot[bot]", "app/renovate", "renovate[bot]"]);
-export const isDependencyUpdate = (pull: PullRequest) => pull.author !== null && DEPENDENCY_BOTS.has(pull.author);
-export const authorName = (author: string | null) => author?.replace(/^app\//, "").replace(/\[bot\]$/, "") ?? "unknown";
 
 export async function loadGitHubProject(projectId: string, rpc: PluginRpc): Promise<GitHubProject> {
   try {
@@ -52,8 +48,3 @@ export async function loadGitHubProject(projectId: string, rpc: PluginRpc): Prom
   }
 }
 
-/** The open PR whose title names a Linear issue, e.g. "ORI-65: …". */
-export function pullForIssue(identifier: string, pulls: PullRequest[]): PullRequest | null {
-  const pattern = new RegExp(`(^|[^A-Za-z0-9-])${identifier.replace(/[^A-Za-z0-9-]/g, "")}(?![0-9])`, "i");
-  return pulls.find(pull => pattern.test(pull.title)) ?? null;
-}

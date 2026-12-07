@@ -33,3 +33,46 @@ test('imports only public SDK surfaces', async () => {
   const result = await experimental_scanPublicSdkOnly(process.cwd(), { allow: [/^react$/, /^@testing-library\/react$/] });
   expect(result.violations).toEqual([]); expect(result.privateDependencies).toEqual([]);
 });
+
+test('serves the cards through its own rpc with one bind for a switch', async () => {
+  const responses: Record<string, unknown> = {
+    bindings: {
+      workspaceName: 'acme',
+      bound: [{ projectId: 'p1', primary: { id: 'id-TA', key: 'TA', name: 'Team TA', color: null }, sentence: 'Bound.' }],
+      unbound: [],
+      teams: [{ id: 'id-TA', key: 'TA', name: 'Team TA', color: null }, { id: 'id-TB', key: 'TB', name: 'Team TB', color: null }],
+    },
+    panel: { state: { kind: 'rows', groups: [{ key: 'started', label: 'In progress', count: 1, tone: 'started', rows: [{ id: 'i1', identifier: 'TA-1', title: 'Fix it', url: null, stateName: 'In Progress' }] }] } },
+    status: { ghOk: true, ghError: null, repos: [{ repo: 'o/r', projectId: 'p1' }], lastSyncedAt: '2026-09-24T00:00:00Z' },
+    listItems: { items: [{ repo: 'o/r', number: 7, title: 'Feature work', author: 'huntsyea', url: 'https://github.com/o/r/pull/7', updatedAt: '2026-09-24T00:00:00Z', labels: [] }] },
+    bind: { ok: true, message: null },
+  };
+  const calls: { pluginId: string; method: string; input: unknown }[] = [];
+  const { bb, harness } = createFakePluginHost({
+    pluginId: 'project-page',
+    sdk: { plugins: { callRpc: async args => {
+      calls.push({ pluginId: args.pluginId, method: args.method, input: args.input });
+      return args.outputSchema.parse(responses[args.method]);
+    } } },
+  });
+  plugin(bb); disposers.push(() => harness.lifecycle.dispose());
+
+  expect(await harness.behavior.callRpc('linear', { projectId: 'p1' })).toMatchObject({
+    project: { kind: 'bound', team: { key: 'TA' } }, groups: [{ tone: 'started', count: 1 }], error: null,
+  });
+  expect(await harness.behavior.callRpc('github', { projectId: 'p1' })).toMatchObject({
+    kind: 'ready', repo: 'o/r', lastSyncedAt: '2026-09-24T00:00:00.000Z',
+  });
+  await harness.behavior.callRpc('linearBind', { projectId: 'p1', teamId: 'id-TB' });
+  expect(calls.filter(call => call.method === 'bind' || call.method === 'unbind')).toEqual([
+    { pluginId: 'linear', method: 'bind', input: { projectId: 'p1', teamId: 'id-TB', role: 'primary' } },
+  ]);
+});
+
+test('hides the cards when their plugins are missing', async () => {
+  const missing = async () => { throw Object.assign(new Error("The plugin isn't installed or running."), { code: 'plugin_not_found' }); };
+  const { bb, harness } = createFakePluginHost({ pluginId: 'project-page', sdk: { plugins: { callRpc: missing } } });
+  plugin(bb); disposers.push(() => harness.lifecycle.dispose());
+  expect(await harness.behavior.callRpc('linear', { projectId: 'p1' })).toMatchObject({ project: { kind: 'unavailable' }, groups: null });
+  expect(await harness.behavior.callRpc('github', { projectId: 'p1' })).toEqual({ kind: 'hidden' });
+});

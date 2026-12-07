@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { definePluginApp, experimental_useRpcQuery, Markdown, UrlLink, useBbNavigate, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
-import { rpcContract, type ProjectPageData } from "./contract";
+import { definePluginApp, Markdown, UrlLink, useBbNavigate, useRpc, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
+import type { ProjectPageData, rpcContract } from "./server";
 import { mountProjectTitleLinks } from "./title-link";
 import { GitHubCard, LinearCard, SnapshotStats, useGitHub, useLinear } from "./snapshot";
+import { errorMessage } from "./plugin-rpc";
 import "./app.css";
 
 function ProjectTitleLinks() {
@@ -44,27 +45,57 @@ function ProjectHome({ projectId, data, loading, revision, onRefresh }: { projec
   </>;
 }
 
-// The page read is a plain RPC query: the SDK owns the shared cache, retries,
-// staleness and refetch, so this component keeps only the snapshot revision.
+// Plain typed RPC through the plugin's own server: the browser never loads a
+// schema library, and the README keeps its content while a refresh is in flight.
 function ProjectPanel({ projectId }: { projectId: string }) {
-  const { data, error, isLoading, refetch } = experimental_useRpcQuery({ contract: rpcContract, method: "page", input: { projectId } });
+  const rpc = useRpc<typeof rpcContract>();
+  const [data, setData] = useState<ProjectPageData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [revision, bump] = useState(0);
-  const refresh = () => { void refetch(); bump(value => value + 1); };
+  useEffect(() => {
+    let current = true;
+    setError(null);
+    rpc.call("page", { projectId }).then(result => {
+      if (!current) return;
+      setData(result); setLoading(false);
+    }, cause => {
+      if (!current) return;
+      setError(errorMessage(cause)); setLoading(false);
+    });
+    return () => { current = false; };
+  }, [rpc, projectId, revision]);
+  const refresh = () => bump(value => value + 1);
   return <>
-    <ProjectHome projectId={projectId} data={data ?? null} loading={isLoading} revision={revision} onRefresh={refresh} />
-    {error && <div role="alert" className="text-sm text-destructive"><p>{error.message}</p><button className="project-page-button mt-3" onClick={refresh}>Try again</button></div>}
+    <ProjectHome projectId={projectId} data={data} loading={loading} revision={revision} onRefresh={refresh} />
+    {error && <div role="alert" className="text-sm text-destructive"><p>{error}</p><button className="project-page-button mt-3" onClick={refresh}>Try again</button></div>}
   </>;
 }
 
 function ProjectList() {
+  const rpc = useRpc<typeof rpcContract>();
   const navigate = useBbNavigate();
-  const { data, error, isLoading, refetch } = experimental_useRpcQuery({ contract: rpcContract, method: "projects", input: null });
+  const [projects, setProjects] = useState<{ id: string; name: string }[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [revision, bump] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setError(null);
+    rpc.call("projects").then(result => {
+      if (!current) return;
+      setProjects(result);
+    }, cause => {
+      if (!current) return;
+      setError(errorMessage(cause));
+    });
+    return () => { current = false; };
+  }, [rpc, revision]);
   return <>
     <div className="grid gap-2">
-      {data?.map(project => <button key={project.id} className="project-page-choice" onClick={() => navigate.toPluginPanel("home", { subPath: project.id })}>{project.name}<span aria-hidden="true">↗</span></button>)}
-      {!error && <p role="status" className="text-muted-foreground">{isLoading ? "Loading projects…" : data?.length === 0 ? "No projects to show." : ""}</p>}
+      {projects?.map(project => <button key={project.id} className="project-page-choice" onClick={() => navigate.toPluginPanel("home", { subPath: project.id })}>{project.name}<span aria-hidden="true">↗</span></button>)}
+      {!error && <p role="status" className="text-muted-foreground">{projects === null ? "Loading projects…" : projects.length === 0 ? "No projects to show." : ""}</p>}
     </div>
-    {error && <div role="alert" className="text-sm text-destructive"><p>{error.message}</p><button className="project-page-button mt-3" onClick={() => void refetch()}>Try again</button></div>}
+    {error && <div role="alert" className="text-sm text-destructive"><p>{error}</p><button className="project-page-button mt-3" onClick={() => bump(value => value + 1)}>Try again</button></div>}
   </>;
 }
 
