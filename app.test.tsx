@@ -103,3 +103,17 @@ test("a Linear team switch sends one bind and no unlink", async () => {
   const writes = rendered.inspection.rpcCalls.filter(call => call.method === "linearBind" || call.method === "linearUnbind");
   expect(writes).toEqual([{ method: "linearBind", input: { projectId: "p1", teamId: "id-TB" } }]);
 });
+
+test("a failed switch in one project leaves no error in the next project", async () => {
+  const app = await loadPluginApp(() => import("./app"));
+  const Panel = app.navPanels[0]!.component;
+  rendered = renderSlot(app.navPanels[0]!, { subPath: "p1" }, {
+    rpc: handlers({ linear: () => boundTo("TA"), linearBind: () => { throw new Error("Team is busy"); } }),
+    experimental_rpcContract: rpcContract,
+  });
+  await openSwitcher(rendered);
+  expect(await rendered.findByText("Team is busy")).toBeTruthy();
+  rendered.lifecycle.rerender(<Panel subPath="p2" />);
+  expect(await rendered.findByText(/Team TA · TA/)).toBeTruthy();
+  expect(rendered.queryByText("Team is busy")).toBeNull();
+});

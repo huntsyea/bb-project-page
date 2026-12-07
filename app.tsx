@@ -30,9 +30,10 @@ function ProjectHome({ projectId, data, loading, revision, onRefresh }: { projec
       </div>
     </header>
     <SnapshotStats linear={linear} github={github} />
+    {/* Both cards are keyed by project so their own state never survives a switch. */}
     <div className="mb-8 grid gap-4">
-      <LinearCard projectId={projectId} linear={linear} pulls={pulls} />
-      <GitHubCard github={github} />
+      <LinearCard key={`linear-${projectId}`} projectId={projectId} linear={linear} pulls={pulls} />
+      <GitHubCard key={`github-${projectId}`} github={github} />
     </div>
     <section aria-label="Project README" className="min-w-0 border-t border-border pt-6">
       {loading && <p role="status" className="project-page-muted">Loading README…</p>}
